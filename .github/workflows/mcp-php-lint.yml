@@ -20,6 +20,10 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.2"
+      - name: Validate Composer configuration
+        run: composer validate --working-dir=mcp-server --no-check-publish
+      - name: Resolve and install MCP dependencies
+        run: composer update --working-dir=mcp-server --no-interaction --prefer-dist
       - name: Check MCP PHP syntax
         run: |
           php -l mcp-server/public/index.php
