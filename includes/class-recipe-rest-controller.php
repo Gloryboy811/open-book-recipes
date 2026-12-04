@@ -59,6 +59,15 @@ class RecipeBook_REST_Controller {
             return new WP_Error( 'recipebook_rest_invalid_json', __( 'A JSON object is required.', 'recipebook' ), array( 'status' => 400 ) );
         }
 
+        foreach ( array( 'title', 'content', 'excerpt' ) as $text_field ) {
+            if ( isset( $params[ $text_field ] ) && ! is_string( $params[ $text_field ] ) ) {
+                return new WP_Error( 'recipebook_rest_invalid_' . $text_field, sprintf( __( '%s must be a string.', 'recipebook' ), $text_field ), array( 'status' => 400 ) );
+            }
+        }
+        if ( ! isset( $params['title'] ) || '' === trim( $params['title'] ) ) {
+            return new WP_Error( 'recipebook_rest_missing_title', __( 'A recipe title is required.', 'recipebook' ), array( 'status' => 400 ) );
+        }
+
         $status = isset( $params['status'] ) ? sanitize_key( $params['status'] ) : 'draft';
         if ( ! in_array( $status, array( 'draft', 'pending', 'publish' ), true ) ) {
             return new WP_Error( 'recipebook_rest_invalid_status', __( 'Status must be draft, pending or publish.', 'recipebook' ), array( 'status' => 400 ) );
@@ -102,6 +111,9 @@ class RecipeBook_REST_Controller {
         }
 
         if ( isset( $recipe['featured_media'] ) ) {
+            if ( ! is_numeric( $recipe['featured_media'] ) || absint( $recipe['featured_media'] ) != $recipe['featured_media'] ) {
+                return new WP_Error( 'recipebook_rest_invalid_featured_media', __( 'featured_media must be an image attachment ID.', 'recipebook' ), array( 'status' => 400 ) );
+            }
             $featured_media = absint( $recipe['featured_media'] );
             $media_error = self::validate_media_permission( $featured_media );
             if ( is_wp_error( $media_error ) ) {
@@ -111,6 +123,9 @@ class RecipeBook_REST_Controller {
         }
 
         foreach ( $recipe_data['gallery_ids'] as $attachment_id ) {
+            if ( ! is_numeric( $attachment_id ) || absint( $attachment_id ) != $attachment_id ) {
+                return new WP_Error( 'recipebook_rest_invalid_gallery_ids', __( 'gallery_ids must contain image attachment IDs.', 'recipebook' ), array( 'status' => 400 ) );
+            }
             $media_error = self::validate_media_permission( absint( $attachment_id ) );
             if ( is_wp_error( $media_error ) ) {
                 return $media_error;
