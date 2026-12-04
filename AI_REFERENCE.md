@@ -9,7 +9,9 @@ This file is the fast-start reference for AI assistants working in this reposito
 - Custom post type: `recipes`.
 - Taxonomies: `mealtime` and `cuisine`.
 - Admin UI and recipe editing live under `admin/`.
-- Shared recipe persistence lives in `admin/class-recipe-service.php`; use it for new integrations rather than simulating admin form submissions.\n- Authenticated recipe creation REST API: `POST /wp-json/open-book-recipes/v1/recipes`, implemented in `includes/class-recipe-rest-controller.php`. See `docs/recipe-rest-api.md` for the request schema and permissions.
+- Shared recipe persistence lives in `admin/class-recipe-service.php`; use it for new integrations rather than simulating admin form submissions.
+- Authenticated recipe creation REST API: `POST /wp-json/open-book-recipes/v1/recipes`, implemented in `includes/class-recipe-rest-controller.php`. See `docs/recipe-rest-api.md` for the request schema and permissions.
+- Cloud-hosted MCP adapter: `mcp-server/`. It runs as a PHP Streamable HTTP endpoint and delegates recipe creation to the REST API. See `mcp-server/README.md` for Cloud86 deployment.
 - Frontend recipe layouts live under `templates/single-*.php`; styles live under `styles/`; frontend interactions live in `script/recipe-book-front.js`.
 - Archive template: `archive-recipes.php`.
 
@@ -47,7 +49,9 @@ Do not change these keys or their data shapes without a migration plan. Existing
 5. Never claim PHP lint, WordPress runtime, or browser testing unless actually run. State limitations plainly.
 6. Preserve backwards compatibility for existing recipe metadata and settings; add migrations only when necessary.
 7. New recipe integrations must use `RecipeBook_Recipe_Service` and its normalized data shape; do not simulate admin form submissions or duplicate metadata writes.
-8. REST integrations must enforce the recipe post type's create/publish capabilities, validate attachment permissions, and resolve only existing `mealtime` / `cuisine` terms.\n9. Prefer small, focused changes. Remove a layout only after checking its settings, validation, renderer, template, stylesheet, preview and references.
+8. REST integrations must enforce the recipe post type's create/publish capabilities, validate attachment permissions, and resolve only existing `mealtime` / `cuisine` terms.
+9. The MCP adapter must call the authenticated REST API; do not duplicate WordPress persistence or bypass its capability checks.
+10. Prefer small, focused changes. Remove a layout only after checking its settings, validation, renderer, template, stylesheet, preview and references.
 
 ## Validation checklist
 - Search for every reference to changed layout IDs, metadata keys, CSS classes and JS selectors.
@@ -59,5 +63,16 @@ Do not change these keys or their data shapes without a migration plan. Existing
 - Test ingredient multipliers at ½×, 1×, 2× and 4×.
 - Test at mobile and desktop widths in a real WordPress install before calling the work complete.
 
-## REST API\n- The initial API supports authenticated recipe creation only. It defaults to drafts; publishing requires the post type's publish capability.\n- Use WordPress Application Passwords over HTTPS for server-to-server clients. Do not expose credentials in browser code.\n- The API delegates persistence to `RecipeBook_Recipe_Service`; MCP should remain a separate adapter over this endpoint.\n\n## Current known limitation
+## REST API
+- The initial API supports authenticated recipe creation only. It defaults to drafts; publishing requires the post type's publish capability.
+- Use WordPress Application Passwords over HTTPS for server-to-server clients. Do not expose credentials in browser code.
+- The API delegates persistence to `RecipeBook_Recipe_Service`; MCP should remain a separate adapter over this endpoint.
+
+## MCP adapter
+- The standalone PHP MCP server lives in `mcp-server/` and is intended for a Cloud86 shared-hosting subdomain.
+- It requires PHP 8.2+, Composer dependencies, HTTPS, a separate MCP bearer token, and a dedicated WordPress Application Password stored outside the public document root.
+- It exposes recipe creation only and delegates all validation and persistence to the WordPress REST API.
+- The official PHP MCP SDK is pinned to 0.10.0 and is experimental until 1.0; review upgrades deliberately.
+
+## Current known limitation
 This repository has no reliable automated WordPress integration test suite. A code review or static check is not a substitute for testing in the target WordPress theme.

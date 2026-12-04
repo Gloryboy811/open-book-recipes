@@ -1,0 +1,10 @@
+Options -Indexes
+RewriteEngine On
+
+# Preserve the Authorization header for PHP under CGI/FastCGI handlers.
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# The MCP transport handles all HTTP methods at one entry point.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]
