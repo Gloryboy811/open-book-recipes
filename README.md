@@ -71,7 +71,7 @@ The Recipe Gallery section on the right of the screen will hold additional image
  
 The frontend of the site is usable but currently not a finalised section.
 
-# Developer Information
+## AI / REST API integration\n\nThe plugin provides an authenticated recipe creation endpoint at `POST /wp-json/open-book-recipes/v1/recipes`. It uses the shared recipe persistence service and defaults new recipes to drafts. See [the REST API guide](docs/recipe-rest-api.md) for authentication, permissions, the JSON schema and examples.\n\n# Developer Information
 This is a project that I worked on for personal use. I do not have time for much further development at this time so I decided that letting it become an open source plugin would be a good option. 
 
 Please support the development by adding your own updates and features to this.
