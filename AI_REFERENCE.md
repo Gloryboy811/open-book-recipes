@@ -9,6 +9,7 @@ This file is the fast-start reference for AI assistants working in this reposito
 - Custom post type: `recipes`.
 - Taxonomies: `mealtime` and `cuisine`.
 - Admin UI and recipe editing live under `admin/`.
+- Shared recipe persistence lives in `admin/class-recipe-service.php`; use it for new integrations rather than simulating admin form submissions.
 - Frontend recipe layouts live under `templates/single-*.php`; styles live under `styles/`; frontend interactions live in `script/recipe-book-front.js`.
 - Archive template: `archive-recipes.php`.
 
@@ -45,7 +46,8 @@ Do not change these keys or their data shapes without a migration plan. Existing
 4. Include a concise PR summary, validation performed, and anything not tested.
 5. Never claim PHP lint, WordPress runtime, or browser testing unless actually run. State limitations plainly.
 6. Preserve backwards compatibility for existing recipe metadata and settings; add migrations only when necessary.
-7. Prefer small, focused changes. Remove a layout only after checking its settings, validation, renderer, template, stylesheet, preview and references.
+7. New recipe integrations must use `RecipeBook_Recipe_Service` and its normalized data shape; do not simulate admin form submissions or duplicate metadata writes.
+8. Prefer small, focused changes. Remove a layout only after checking its settings, validation, renderer, template, stylesheet, preview and references.
 
 ## Validation checklist
 - Search for every reference to changed layout IDs, metadata keys, CSS classes and JS selectors.
