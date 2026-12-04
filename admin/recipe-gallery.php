@@ -87,5 +87,5 @@ function recipe_save( $post_id ) {
 			}
 		}
 	}
-	update_post_meta( $post_id, 'gallery_images', array_values( array_unique( $gallery ) ) );
+	RecipeBook_Recipe_Service::save_gallery( $post_id, $gallery );
 }
