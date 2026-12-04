@@ -1,0 +1,7 @@
+Options -Indexes
+RewriteEngine On
+
+# The MCP transport handles all HTTP methods at one entry point.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]
