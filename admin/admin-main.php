@@ -1,6 +1,7 @@
 <?php
 include_once('settings.php');
 include_once('recipe-gallery.php');
+require_once __DIR__ . '/class-recipe-service.php';
 
 function recipebook_amount_fraction_convert( $amount_decimal ) {
     $amount_decimal = trim( (string) $amount_decimal );
@@ -128,76 +129,8 @@ class RecipeBook_Admin {
             return;
         }
 
-        // Build and validate the replacement data before touching existing metadata.
-        $components = array();
-        $posted_components = isset( $_POST['rb_components'] ) && is_array( $_POST['rb_components'] )
-            ? wp_unslash( $_POST['rb_components'] ) : array();
-
-        foreach ( $posted_components as $key => $title ) {
-            $key = sanitize_key( (string) $key );
-            $component = array(
-                'title' => sanitize_text_field( $title ),
-                'ingredients' => array(),
-            );
-            $names = isset( $_POST['rb_component' . $key . '_rb_ingredient_name'] ) && is_array( $_POST['rb_component' . $key . '_rb_ingredient_name'] )
-                ? wp_unslash( $_POST['rb_component' . $key . '_rb_ingredient_name'] ) : array();
-            $amounts = isset( $_POST['rb_component' . $key . '_rb_ingredient_amount'] ) && is_array( $_POST['rb_component' . $key . '_rb_ingredient_amount'] )
-                ? wp_unslash( $_POST['rb_component' . $key . '_rb_ingredient_amount'] ) : array();
-            $denoms = isset( $_POST['rb_component' . $key . '_rb_ingredient_denominator'] ) && is_array( $_POST['rb_component' . $key . '_rb_ingredient_denominator'] )
-                ? wp_unslash( $_POST['rb_component' . $key . '_rb_ingredient_denominator'] ) : array();
-            $extras = isset( $_POST['rb_component' . $key . '_rb_ingredient_extra'] ) && is_array( $_POST['rb_component' . $key . '_rb_ingredient_extra'] )
-                ? wp_unslash( $_POST['rb_component' . $key . '_rb_ingredient_extra'] ) : array();
-
-            foreach ( $names as $i => $name ) {
-                $name = sanitize_text_field( $name );
-                if ( $name === '' ) {
-                    continue;
-                }
-                $amount = isset( $amounts[$i] ) ? sanitize_text_field( $amounts[$i] ) : '';
-                $component['ingredients'][] = array(
-                    'title' => $name,
-                    'amount' => recipebook_amount_fraction_convert( $amount ),
-                    'denom' => isset( $denoms[$i] ) ? sanitize_text_field( $denoms[$i] ) : '',
-                    'extra' => isset( $extras[$i] ) ? sanitize_text_field( $extras[$i] ) : '',
-                );
-            }
-            $components[] = wp_json_encode( $component );
-        }
-
-        delete_post_meta( $post_id, '_rb_recipe_components' );
-        foreach ( $components as $component_json ) {
-            add_post_meta( $post_id, '_rb_recipe_components', $component_json, false );
-        }
-
-        $steps = isset( $_POST['rb_steps'] ) && is_array( $_POST['rb_steps'] ) ? wp_unslash( $_POST['rb_steps'] ) : array();
-        delete_post_meta( $post_id, '_rb_recipe_steps' );
-        foreach ( $steps as $step ) {
-            $step = sanitize_textarea_field( $step );
-            if ( $step !== '' ) {
-                add_post_meta( $post_id, '_rb_recipe_steps', $step, false );
-            }
-        }
-
-        update_post_meta( $post_id, '_rb_recipe_notes', isset( $_POST['rb_notes'] ) ? sanitize_textarea_field( wp_unslash( $_POST['rb_notes'] ) ) : '' );
-
-        $time_fields = array( 'prepHrs' => 'rb_prep_hrs', 'prepMins' => 'rb_prep_mins', 'cookHrs' => 'rb_cook_hrs', 'cookMins' => 'rb_cook_mins', 'totalHrs' => 'rb_total_hrs', 'totalMins' => 'rb_total_mins' );
-        $times = array();
-        foreach ( $time_fields as $field => $posted_key ) {
-            $times[$field] = isset( $_POST[$posted_key] ) ? absint( $_POST[$posted_key] ) : '';
-        }
-        update_post_meta( $post_id, '_rb_recipe_times', wp_json_encode( $times ) );
-
-        $details = array(
-            'cals' => isset( $_POST['rb_d_calories'] ) ? absint( $_POST['rb_d_calories'] ) : '',
-            'serves' => isset( $_POST['rb_d_serves'] ) ? absint( $_POST['rb_d_serves'] ) : '',
-            'url' => isset( $_POST['rb_d_url'] ) ? esc_url_raw( wp_unslash( $_POST['rb_d_url'] ) ) : '',
-            'difficulty' => isset( $_POST['rb_d_difficulty'] ) ? sanitize_text_field( wp_unslash( $_POST['rb_d_difficulty'] ) ) : '',
-        );
-        update_post_meta( $post_id, '_rb_recipe_details', wp_json_encode( $details ) );
-        update_post_meta( $post_id, '_rb_recipe_difficulty', sanitize_text_field( $details['difficulty'] ) );
-
-        update_post_meta( $post_id, '_rb_nut_titles', isset( $_POST['rb_n_t'] ) && is_array( $_POST['rb_n_t'] ) ? array_map( 'sanitize_text_field', wp_unslash( $_POST['rb_n_t'] ) ) : array() );
-        update_post_meta( $post_id, '_rb_nut_amounts', isset( $_POST['rb_n_a'] ) && is_array( $_POST['rb_n_a'] ) ? array_map( 'sanitize_text_field', wp_unslash( $_POST['rb_n_a'] ) ) : array() );
+        $recipe_data = RecipeBook_Recipe_Service::from_admin_post( wp_unslash( $_POST ) );
+        RecipeBook_Recipe_Service::save( $post_id, $recipe_data );
     }
     
     
