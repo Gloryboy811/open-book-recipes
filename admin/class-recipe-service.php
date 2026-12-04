@@ -30,6 +30,11 @@ class RecipeBook_Recipe_Service {
             return new WP_Error( 'recipebook_invalid_post', __( 'A recipe title is required.', 'recipebook' ) );
         }
 
+        $post_data['post_title'] = sanitize_text_field( $post_data['post_title'] );
+        $post_data['post_content'] = wp_kses_post( $post_data['post_content'] );
+        $post_data['post_excerpt'] = sanitize_textarea_field( $post_data['post_excerpt'] );
+        $post_data['post_status'] = sanitize_key( $post_data['post_status'] );
+
         $post_id = wp_insert_post( wp_slash( $post_data ), true );
         if ( is_wp_error( $post_id ) ) {
             return $post_id;
@@ -96,10 +101,18 @@ class RecipeBook_Recipe_Service {
                 if ( ! is_array( $component ) || ( isset( $component['ingredients'] ) && ! is_array( $component['ingredients'] ) ) ) {
                     return new WP_Error( 'recipebook_invalid_components', __( 'Each recipe component must contain an ingredients array.', 'recipebook' ) );
                 }
+                if ( isset( $component['title'] ) && ! is_scalar( $component['title'] ) ) {
+                    return new WP_Error( 'recipebook_invalid_component_title', __( 'Component titles must be text.', 'recipebook' ) );
+                }
                 if ( isset( $component['ingredients'] ) ) {
                     foreach ( $component['ingredients'] as $ingredient ) {
                         if ( ! is_array( $ingredient ) ) {
                             return new WP_Error( 'recipebook_invalid_ingredient', __( 'Each ingredient must be an object.', 'recipebook' ) );
+                        }
+                        foreach ( array( 'title', 'amount', 'denom', 'extra' ) as $field ) {
+                            if ( isset( $ingredient[ $field ] ) && ! is_scalar( $ingredient[ $field ] ) ) {
+                                return new WP_Error( 'recipebook_invalid_ingredient_field', __( 'Ingredient fields must be text.', 'recipebook' ) );
+                            }
                         }
                     }
                 }
@@ -112,11 +125,31 @@ class RecipeBook_Recipe_Service {
                 }
             }
         }
-        if ( isset( $data['times'] ) && ! is_array( $data['times'] ) ) {
-            return new WP_Error( 'recipebook_invalid_times', __( 'Recipe times must be an object.', 'recipebook' ) );
+        if ( array_key_exists( 'notes', $data ) && ! is_scalar( $data['notes'] ) ) {
+            return new WP_Error( 'recipebook_invalid_notes', __( 'Recipe notes must be text.', 'recipebook' ) );
         }
-        if ( isset( $data['details'] ) && ! is_array( $data['details'] ) ) {
-            return new WP_Error( 'recipebook_invalid_details', __( 'Recipe details must be an object.', 'recipebook' ) );
+        if ( isset( $data['times'] ) ) {
+            foreach ( $data['times'] as $value ) {
+                if ( ! is_scalar( $value ) ) {
+                    return new WP_Error( 'recipebook_invalid_times', __( 'Recipe time values must be numeric.', 'recipebook' ) );
+                }
+            }
+        }
+        if ( isset( $data['details'] ) ) {
+            foreach ( $data['details'] as $value ) {
+                if ( ! is_scalar( $value ) ) {
+                    return new WP_Error( 'recipebook_invalid_details', __( 'Recipe detail values must be text or numeric.', 'recipebook' ) );
+                }
+            }
+        }
+        foreach ( array( 'nutrition_titles', 'nutrition_amounts' ) as $nutrition_key ) {
+            if ( isset( $data[ $nutrition_key ] ) ) {
+                foreach ( $data[ $nutrition_key ] as $value ) {
+                    if ( ! is_scalar( $value ) ) {
+                        return new WP_Error( 'recipebook_invalid_nutrition', __( 'Nutrition values must be text.', 'recipebook' ) );
+                    }
+                }
+            }
         }
         if ( isset( $data['taxonomies'] ) && ! is_array( $data['taxonomies'] ) ) {
             return new WP_Error( 'recipebook_invalid_taxonomies', __( 'Recipe taxonomies must be an object.', 'recipebook' ) );
@@ -125,6 +158,13 @@ class RecipeBook_Recipe_Service {
             foreach ( array( 'mealtime', 'cuisine' ) as $taxonomy ) {
                 if ( isset( $data['taxonomies'][ $taxonomy ] ) && ! taxonomy_exists( $taxonomy ) ) {
                     return new WP_Error( 'recipebook_invalid_taxonomy', __( 'A requested recipe taxonomy is unavailable.', 'recipebook' ) );
+                }
+                if ( isset( $data['taxonomies'][ $taxonomy ] ) ) {
+                    foreach ( (array) $data['taxonomies'][ $taxonomy ] as $term ) {
+                        if ( ! is_scalar( $term ) ) {
+                            return new WP_Error( 'recipebook_invalid_taxonomy_term', __( 'Taxonomy terms must be text or IDs.', 'recipebook' ) );
+                        }
+                    }
                 }
             }
         }
