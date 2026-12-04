@@ -9,7 +9,7 @@ This file is the fast-start reference for AI assistants working in this reposito
 - Custom post type: `recipes`.
 - Taxonomies: `mealtime` and `cuisine`.
 - Admin UI and recipe editing live under `admin/`.
-- Shared recipe persistence lives in `admin/class-recipe-service.php`; use it for new integrations rather than simulating admin form submissions.
+- Shared recipe persistence lives in `admin/class-recipe-service.php`; use it for new integrations rather than simulating admin form submissions.\n- Authenticated recipe creation REST API: `POST /wp-json/open-book-recipes/v1/recipes`, implemented in `includes/class-recipe-rest-controller.php`. See `docs/recipe-rest-api.md` for the request schema and permissions.
 - Frontend recipe layouts live under `templates/single-*.php`; styles live under `styles/`; frontend interactions live in `script/recipe-book-front.js`.
 - Archive template: `archive-recipes.php`.
 
@@ -47,7 +47,7 @@ Do not change these keys or their data shapes without a migration plan. Existing
 5. Never claim PHP lint, WordPress runtime, or browser testing unless actually run. State limitations plainly.
 6. Preserve backwards compatibility for existing recipe metadata and settings; add migrations only when necessary.
 7. New recipe integrations must use `RecipeBook_Recipe_Service` and its normalized data shape; do not simulate admin form submissions or duplicate metadata writes.
-8. Prefer small, focused changes. Remove a layout only after checking its settings, validation, renderer, template, stylesheet, preview and references.
+8. REST integrations must enforce the recipe post type's create/publish capabilities, validate attachment permissions, and resolve only existing `mealtime` / `cuisine` terms.\n9. Prefer small, focused changes. Remove a layout only after checking its settings, validation, renderer, template, stylesheet, preview and references.
 
 ## Validation checklist
 - Search for every reference to changed layout IDs, metadata keys, CSS classes and JS selectors.
@@ -59,5 +59,5 @@ Do not change these keys or their data shapes without a migration plan. Existing
 - Test ingredient multipliers at ½×, 1×, 2× and 4×.
 - Test at mobile and desktop widths in a real WordPress install before calling the work complete.
 
-## Current known limitation
+## REST API\n- The initial API supports authenticated recipe creation only. It defaults to drafts; publishing requires the post type's publish capability.\n- Use WordPress Application Passwords over HTTPS for server-to-server clients. Do not expose credentials in browser code.\n- The API delegates persistence to `RecipeBook_Recipe_Service`; MCP should remain a separate adapter over this endpoint.\n\n## Current known limitation
 This repository has no reliable automated WordPress integration test suite. A code review or static check is not a substitute for testing in the target WordPress theme.
