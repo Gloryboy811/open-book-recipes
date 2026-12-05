@@ -103,7 +103,7 @@ foreach (array($sessionDirectory, $cacheDirectory) as $directory) {
 }
 
 $resourceMetadata = new ProtectedResourceMetadata(
-    resource: rtrim($config['oauth_audience'], '/'),
+    resource: $config['oauth_audience'],
     authorizationServers: array($config['oauth_issuer']),
     scopesSupported: array('recipes:create'),
     resourceName: 'Open Book Recipes'
@@ -111,7 +111,7 @@ $resourceMetadata = new ProtectedResourceMetadata(
 
 $tokenValidator = JwtTokenValidator::fromIssuer(
     issuer: $config['oauth_issuer'],
-    audience: rtrim($config['oauth_audience'], '/'),
+    audience: $config['oauth_audience'],
     cache: new FilesystemAdapter('open_book_recipes_oauth', 3600, $cacheDirectory)
 );
 
