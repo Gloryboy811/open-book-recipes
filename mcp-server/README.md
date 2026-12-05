@@ -54,11 +54,11 @@ Create an Auth0 tenant for this integration. The exact dashboard labels may chan
    - Identifier: the exact MCP URL configured as `oauth_audience`, for example `https://mcp.example.com`.
    - Signing algorithm: `RS256`.
    - Add an API permission/scope named `recipes:create`.
-2. **Enable MCP client registration** in the Auth0 tenant. Prefer Client ID Metadata Documents (CIMD); enable Dynamic Client Registration (DCR) as a compatibility fallback if your tenant/client setup requires it.
-3. **Enable the Resource Parameter Compatibility Profile** in Auth0 tenant settings. MCP clients send the standard OAuth `resource` parameter; Auth0 must map it to the API audience.
-4. Configure the API to allow offline access / refresh tokens. ChatGPT needs refresh-token support to keep the connection alive. If the provider advertises `offline_access`, it must actually issue refresh tokens for it.
+2. **Enable Client ID Metadata Documents (CIMD)** in the Auth0 tenant so ChatGPT can identify itself using its hosted client metadata. Enable Dynamic Client Registration (DCR) as a compatibility fallback if your ChatGPT connection setup uses DCR. Auth0's tenant settings expose these as client registration capabilities; the exact toggles can vary by tenant rollout.
+3. **Enable the Resource Parameter Compatibility Profile** in Auth0 tenant settings. MCP clients send the standard OAuth `resource` parameter; Auth0 must map it to the API audience. Without this, Auth0 may issue an opaque/userinfo token instead of a JWT for your API.
+4. In the Auth0 API settings, enable **Allow Offline Access**. ChatGPT needs refresh-token support to keep the connection alive. If Auth0 advertises `offline_access`, it must actually issue refresh tokens for it.
 5. Ensure your Auth0 connection has at least one test user who can sign in.
-6. Copy the tenant issuer URL from Auth0's OpenID Connect discovery document. It normally looks like `https://YOUR-TENANT.eu.auth0.com/`. Preserve the trailing slash exactly.
+6. Copy the tenant issuer URL from Auth0's OpenID Connect discovery document. It normally looks like `https://YOUR-TENANT.eu.auth0.com/`. Preserve the trailing slash exactly. Confirm its discovery document advertises Authorization Code + PKCE with `S256` and the token endpoint supports public clients using `none` authentication.
 
 Auth0's current MCP documentation covers CIMD and resource-parameter compatibility:
 - https://auth0.com/blog/registering-mcp-clients-with-cimd-in-auth0/
