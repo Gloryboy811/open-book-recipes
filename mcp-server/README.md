@@ -17,7 +17,7 @@ Create a subdomain such as mcp.example.com in Plesk and set its document root to
 
     mcp-server/public
 
-Keep the project root, Composer dependencies, configuration and session files outside the public document root:
+Keep the project root, Composer dependencies, configuration and session/cache files outside the public document root:
 
     mcp-server/
     ├── config.php                 # Private credentials; never commit
@@ -27,31 +27,65 @@ Keep the project root, Composer dependencies, configuration and session files ou
     ├── src/
     │   └── RecipeTools.php
     ├── var/
-    │   └── sessions/              # Must be writable by PHP
+    │   ├── sessions/              # Must be writable by PHP
+    │   └── cache/oauth/           # OAuth signing-key cache; must be writable
     └── public/
         ├── .htaccess
         └── index.php
 
 If your Plesk package does not allow the subdomain document root to point to this directory, do not put config.php or vendor/ in a publicly served directory. Ask Cloud86 support about a document-root change before deploying.
 
+## Authentication architecture
+
+The MCP server is an OAuth 2.1 **resource server**. It validates access tokens but does not issue them. Auth0 is the recommended authorization server for this deployment:
+
+- ChatGPT is the OAuth client and performs Authorization Code + PKCE.
+- Auth0 handles the user login, consent, client registration and token issuance.
+- The Cloud86 MCP server validates Auth0 JWTs, including signature, issuer, expiry and audience, and enforces the `recipes:create` scope.
+- WordPress credentials remain private on Cloud86 and are used only for the server-to-WordPress REST request.
+
+Do not remove authentication or switch the endpoint to anonymous access. Recipe creation is a write operation.
+
+## Auth0 setup
+
+Create an Auth0 tenant for this integration. The exact dashboard labels may change, but the required configuration is:
+
+1. **Create an API** in Auth0.
+   - Identifier: the exact MCP URL configured as `oauth_audience`, for example `https://mcp.example.com`.
+   - Signing algorithm: `RS256`.
+   - Add an API permission/scope named `recipes:create`.
+2. **Enable Client ID Metadata Documents (CIMD)** in the Auth0 tenant so ChatGPT can identify itself using its hosted client metadata. Enable Dynamic Client Registration (DCR) as a compatibility fallback if your ChatGPT connection setup uses DCR. Auth0's tenant settings expose these as client registration capabilities; the exact toggles can vary by tenant rollout.
+3. **Enable the Resource Parameter Compatibility Profile** in Auth0 tenant settings. MCP clients send the standard OAuth `resource` parameter; Auth0 must map it to the API audience. Without this, Auth0 may issue an opaque/userinfo token instead of a JWT for your API.
+4. In the Auth0 API settings, enable **Allow Offline Access**. ChatGPT needs refresh-token support to keep the connection alive. If Auth0 advertises `offline_access`, it must actually issue refresh tokens for it.
+5. Ensure your Auth0 connection has at least one test user who can sign in.
+6. Copy the tenant issuer URL from Auth0's OpenID Connect discovery document. It normally looks like `https://YOUR-TENANT.eu.auth0.com/`. Preserve the trailing slash exactly. Confirm its discovery document advertises Authorization Code + PKCE with `S256` and the token endpoint supports public clients using `none` authentication.
+
+Auth0's current MCP documentation covers CIMD and resource-parameter compatibility:
+- https://auth0.com/blog/registering-mcp-clients-with-cimd-in-auth0/
+- https://auth0.com/blog/auth0-auth-for-mcp-servers-generally-available/
+
+OpenAI's OAuth requirements and callback details:
+- https://developers.openai.com/plugins/build/auth
+
 ## Install
 
 1. Confirm the WordPress site and MCP subdomain both use HTTPS.
 2. In Plesk, set the MCP subdomain's PHP version to 8.2 or newer.
 3. Create a dedicated WordPress user with permission to create recipes. Create an Application Password for that user.
-4. Copy config.example.php to config.php in the project root and fill in:
-   - mcp_host: the MCP subdomain hostname only.
-   - mcp_bearer_token: a long, randomly generated secret used by MCP clients.
-   - wordpress_api_url: the full HTTPS recipe endpoint URL.
-   - wordpress_username and wordpress_application_password: the dedicated WordPress API credentials.
-5. Connect to the hosting account over SSH, change to the mcp-server project directory and run:
+4. Copy `config.example.php` to `config.php` in the project root and fill in:
+   - `mcp_host`: the MCP subdomain hostname only.
+   - `oauth_issuer`: the exact Auth0 issuer URL, including its trailing slash.
+   - `oauth_audience`: the API identifier created in Auth0. It must also be the canonical MCP resource URL.
+   - `wordpress_api_url`: the full HTTPS recipe endpoint URL.
+   - `wordpress_username` and `wordpress_application_password`: the dedicated WordPress API credentials.
+5. Connect to the hosting account over SSH, change to the `mcp-server` project directory and run:
 
        composer install --no-dev --prefer-dist --optimize-autoloader
 
-6. Ensure var/sessions is writable by the PHP process. The entry point creates it if it does not exist.
-7. Configure the MCP client with the Streamable HTTP URL https://mcp.example.com/ and an Authorization: Bearer YOUR_MCP_TOKEN header.
+6. Ensure `var/sessions` and `var/cache/oauth` are writable by the PHP process. The entry point creates them if they do not exist.
+7. In ChatGPT, add a Custom MCP server with the Streamable HTTP URL `https://mcp.example.com/` and choose **OAuth**. Complete the Auth0 login when ChatGPT prompts you. Use the exact redirect URI shown by ChatGPT if your Auth0 setup asks you to allowlist one.
 
-Cloud86's SSH guide explains how to enable an SSH account and use Composer:
+Cloud86's SSH guide:
 https://support.cloud86.io/hc/en-us/articles/13857173898653-SSH-Connect-with-SSH
 
 Cloud86's PHP version guide:
@@ -61,11 +95,11 @@ https://support.cloud86.io/hc/en-us/articles/360007075697-Plesk-Changing-PHP-ver
 
 ### create_recipe
 
-Creates a recipe through POST /wp-json/open-book-recipes/v1/recipes.
+Creates a recipe through POST `/wp-json/open-book-recipes/v1/recipes`.
 
 Arguments:
 - title (string, required)
-- recipe_json (string, required): JSON object matching the REST API's recipe field.
+- recipe_json (string, required): JSON object matching the recipe field.
 - status (string, optional): draft by default; may be pending or publish if the WordPress user has the required capability.
 - content (string, optional): WordPress post content/introduction.
 - excerpt (string, optional): archive excerpt.
@@ -76,17 +110,18 @@ The MCP adapter does not write WordPress posts or metadata directly. WordPress r
 
 ## Security notes
 
-- The MCP endpoint requires a separate bearer token. Do not reuse the WordPress Application Password as the MCP token.
-- WordPress credentials live in the private config.php, outside the public document root.
+- The MCP endpoint requires an OAuth access token with the `recipes:create` scope.
+- Auth0 signing keys are fetched from the issuer's JWKS endpoint and cached under the private `var/cache/oauth` directory.
+- WordPress credentials live in the private `config.php`, outside the public document root.
 - Use HTTPS for both MCP and WordPress endpoints.
 - Use a dedicated WordPress account with only the permissions needed for recipe creation.
 - New recipes default to drafts. Publishing is an explicit action and is still checked by WordPress.
 - Do not enable wildcard browser CORS. This endpoint is intended for authenticated MCP clients.
-- Rotate both credentials if either is exposed.
+- Rotate the WordPress Application Password if it is exposed; revoke OAuth sessions/tokens through Auth0.
 
 ## Current scope and limitations
 
 - Recipe creation only. Updating/deleting recipes and uploading new media are not exposed.
 - Media references must already exist as WordPress image attachment IDs.
 - The server uses file-backed MCP sessions, so the session directory must be writable.
-- This is an initial implementation. Validate it against the exact Cloud86 PHP handler and an MCP client before relying on it in production.
+- OAuth authorization is delegated to Auth0; this MCP server does not host its own login or token endpoints.

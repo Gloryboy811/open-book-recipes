@@ -25,7 +25,8 @@ final class RecipeTools
     #[McpTool(
         name: 'create_recipe',
         title: 'Create a recipe',
-        description: 'Create a recipe in the connected Open Book Recipes WordPress site. Provide recipe_json as a JSON object using the recipe schema in the Open Book Recipes REST API guide. New recipes default to draft. Publishing requires the connected WordPress account to have publish permission. Existing image attachment IDs and existing mealtime/cuisine term IDs or slugs may be supplied in recipe_json.'
+        description: 'Create a recipe in the connected Open Book Recipes WordPress site. Provide recipe_json as a JSON object using the recipe schema in the Open Book Recipes REST API guide. New recipes default to draft. Publishing requires the connected WordPress account to have publish permission. Existing image attachment IDs and existing mealtime/cuisine term IDs or slugs may be supplied in recipe_json.',
+        meta: array('securitySchemes' => array(array('type' => 'oauth2', 'scopes' => array('recipes:create'))))
     )]
     public function createRecipe(
         string $title,

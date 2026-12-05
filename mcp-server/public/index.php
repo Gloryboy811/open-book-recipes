@@ -10,9 +10,15 @@ use Laminas\HttpHandlerRunner\Emitter\SapiEmitter;
 use Mcp\Server\Server;
 use Mcp\Server\Session\FileSessionLock;
 use Mcp\Server\Session\FileSessionStore;
+use Mcp\Server\Transport\Http\Middleware\AuthorizationMiddleware;
 use Mcp\Server\Transport\Http\Middleware\CorsMiddleware;
 use Mcp\Server\Transport\Http\Middleware\DnsRebindingProtectionMiddleware;
+use Mcp\Server\Transport\Http\Middleware\ProtectedResourceMetadataMiddleware;
+use Mcp\Server\Transport\Http\OAuth\JwtTokenValidator;
+use Mcp\Server\Transport\Http\OAuth\ProtectedResourceMetadata;
+use Mcp\Server\Transport\Http\OAuth\ScopePolicy;
 use Mcp\Server\Transport\StreamableHttpTransport;
+use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 
 $root = dirname(__DIR__);
 $configFile = $root . '/config.php';
@@ -38,7 +44,8 @@ require $autoload;
 
 $required = array(
     'mcp_host',
-    'mcp_bearer_token',
+    'oauth_issuer',
+    'oauth_audience',
     'wordpress_api_url',
     'wordpress_username',
     'wordpress_application_password',
@@ -55,60 +62,60 @@ foreach ($required as $key) {
 
 $apiUrl = filter_var($config['wordpress_api_url'], FILTER_VALIDATE_URL);
 $apiHost = $apiUrl ? parse_url($apiUrl, PHP_URL_HOST) : false;
+$issuerUrl = filter_var($config['oauth_issuer'], FILTER_VALIDATE_URL);
+$audienceUrl = filter_var($config['oauth_audience'], FILTER_VALIDATE_URL);
 $mcpHost = strtolower(trim($config['mcp_host']));
 
 if (
     !$apiUrl ||
     'https' !== strtolower((string) parse_url($apiUrl, PHP_URL_SCHEME)) ||
     !$apiHost ||
+    !$issuerUrl ||
+    'https' !== strtolower((string) parse_url($issuerUrl, PHP_URL_SCHEME)) ||
+    !$audienceUrl ||
+    'https' !== strtolower((string) parse_url($audienceUrl, PHP_URL_SCHEME)) ||
     '' === $mcpHost ||
     false !== strpos($mcpHost, '/')
 ) {
     http_response_code(503);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(array('error' => 'MCP server URLs must be valid HTTPS URLs and hosts.'));
-    exit;
-}
-
-$headers = function_exists('getallheaders') ? getallheaders() : array();
-$authorization = '';
-
-foreach ($headers as $name => $value) {
-    if (0 === strcasecmp($name, 'Authorization')) {
-        $authorization = trim((string) $value);
-        break;
-    }
-}
-
-if ('' === $authorization && isset($_SERVER['HTTP_AUTHORIZATION'])) {
-    $authorization = trim((string) $_SERVER['HTTP_AUTHORIZATION']);
-}
-
-$expectedAuthorization = 'Bearer ' . $config['mcp_bearer_token'];
-
-if (!hash_equals($expectedAuthorization, $authorization)) {
-    http_response_code(401);
-    header('WWW-Authenticate: Bearer');
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(array('error' => 'A valid MCP bearer token is required.'));
+    echo json_encode(array('error' => 'MCP and OAuth configuration must use valid HTTPS URLs and a hostname.'));
     exit;
 }
 
 $sessionDirectory = $root . '/var/sessions';
+$cacheDirectory = $root . '/var/cache/oauth';
 
-if (!is_dir($sessionDirectory) && !@mkdir($sessionDirectory, 0700, true) && !is_dir($sessionDirectory)) {
-    http_response_code(503);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(array('error' => 'MCP session storage is unavailable.'));
-    exit;
+foreach (array($sessionDirectory, $cacheDirectory) as $directory) {
+    if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
+        http_response_code(503);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(array('error' => 'MCP storage directories could not be created.'));
+        exit;
+    }
+
+    if (!is_writable($directory)) {
+        http_response_code(503);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(array('error' => 'MCP storage directories are not writable.'));
+        exit;
+    }
 }
 
-if (!is_writable($sessionDirectory)) {
-    http_response_code(503);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(array('error' => 'MCP session storage is not writable.'));
-    exit;
-}
+$resourceMetadata = new ProtectedResourceMetadata(
+    resource: $config['oauth_audience'],
+    authorizationServers: array($config['oauth_issuer']),
+    scopesSupported: array('recipes:create'),
+    resourceName: 'Open Book Recipes'
+);
+
+$tokenValidator = JwtTokenValidator::fromIssuer(
+    issuer: $config['oauth_issuer'],
+    audience: $config['oauth_audience'],
+    cache: new FilesystemAdapter('open_book_recipes_oauth', 3600, $cacheDirectory)
+);
+
+$scopePolicy = new ScopePolicy(default: array('recipes:create'));
 
 $server = Server::builder()
     ->setServerInfo('Open Book Recipes', '0.1.0')
@@ -122,6 +129,8 @@ $transport = new StreamableHttpTransport(
     middleware: array(
         new CorsMiddleware(),
         new DnsRebindingProtectionMiddleware(allowedHosts: array($mcpHost)),
+        new ProtectedResourceMetadataMiddleware($resourceMetadata),
+        new AuthorizationMiddleware($tokenValidator, $resourceMetadata, $scopePolicy),
     )
 );
 
