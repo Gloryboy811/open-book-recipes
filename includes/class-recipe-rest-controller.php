@@ -1,6 +1,6 @@
 <?php
 /**
- * Authenticated REST API for creating Open Book Recipes.
+ * Authenticated REST API for creating and reading Open Book Recipes.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -44,8 +44,8 @@ class RecipeBook_REST_Controller {
             'args'                => array(
                 'search' => array( 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
                 'ingredient' => array( 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
-                'mealtime' => array( 'sanitize_callback' => 'sanitize_text_field' ),
-                'cuisine' => array( 'sanitize_callback' => 'sanitize_text_field' ),
+                'mealtime' => array( 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+                'cuisine' => array( 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
                 'status' => array( 'type' => 'string', 'default' => 'publish', 'enum' => array( 'publish', 'draft', 'pending', 'any' ) ),
                 'per_page' => array( 'type' => 'integer', 'default' => 20, 'minimum' => 1, 'maximum' => 100 ),
                 'page' => array( 'type' => 'integer', 'default' => 1, 'minimum' => 1 ),
