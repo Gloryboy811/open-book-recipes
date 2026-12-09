@@ -125,7 +125,7 @@ A successful response contains the new recipe's `id`, `title`, `status`, public 
 
 ## Scope
 
-This initial API supports recipe creation only. Updating recipes, uploading media, and MCP transport are deliberately separate follow-up work. An MCP server should call this API rather than writing WordPress posts or metadata directly.
+The API supports recipe creation and authenticated recipe reads. Updating recipes and uploading media are not exposed. An MCP server should call this API rather than writing WordPress posts or metadata directly.
 
 
 ## Reading recipes
