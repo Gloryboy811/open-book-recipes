@@ -2,7 +2,7 @@
   "name": "open-book-recipes/cloud86-mcp-server",
   "description": "Streamable HTTP MCP adapter for Open Book Recipes on shared PHP hosting.",
   "type": "project",
-  "require": {
+  "autoload": {\n    "classmap": ["src/"]\n  },\n  "require": {
     "php": "^8.2",
     "mcp/sdk": "0.10.0",
     "firebase/php-jwt": "^6.10 || ^7.0",
