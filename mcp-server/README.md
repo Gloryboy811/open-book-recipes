@@ -121,7 +121,7 @@ The MCP adapter does not write WordPress posts or metadata directly. WordPress r
 
 ## Current scope and limitations
 
-- Recipe creation only. Updating/deleting recipes and uploading new media are not exposed.
+- Recipe creation and authenticated recipe reads. Updating/deleting recipes and uploading new media are not exposed.
 - Media references must already exist as WordPress image attachment IDs.
 - The server uses file-backed MCP sessions, so the session directory must be writable.
 - OAuth authorization is delegated to Auth0; this MCP server does not host its own login or token endpoints.
