@@ -1,6 +1,6 @@
 # Open Book Recipes MCP server
 
-A PHP Streamable HTTP MCP server for shared hosting. It exposes recipe creation as an MCP tool and delegates persistence to the authenticated WordPress REST API in this plugin.
+A PHP Streamable HTTP MCP server for shared hosting. It exposes recipe creation and read/search tools, delegating recipe access to the authenticated WordPress REST API in this plugin.
 
 ## Why this is suitable for Cloud86 shared hosting
 
@@ -91,7 +91,7 @@ https://support.cloud86.io/hc/en-us/articles/13857173898653-SSH-Connect-with-SSH
 Cloud86's PHP version guide:
 https://support.cloud86.io/hc/en-us/articles/360007075697-Plesk-Changing-PHP-version
 
-## Available tool
+## Available tools
 
 ### create_recipe
 
@@ -125,3 +125,14 @@ The MCP adapter does not write WordPress posts or metadata directly. WordPress r
 - Media references must already exist as WordPress image attachment IDs.
 - The server uses file-backed MCP sessions, so the session directory must be writable.
 - OAuth authorization is delegated to Auth0; this MCP server does not host its own login or token endpoints.
+
+
+### get_recipe
+
+Reads a complete recipe by ID through the authenticated WordPress REST API. Drafts are returned only when the connected WordPress user can edit that recipe.
+
+### list_recipes
+
+Returns paginated recipe summaries. Optional filters include title search, ingredient, mealtime, cuisine, and status (`publish`, `draft`, `pending`, or `any`). Defaults to published recipes, 20 per page, page 1. Full ingredients and steps are not included in list results.
+
+Read tools currently reuse the `recipes:create` OAuth scope. A dedicated `recipes:read` scope is a possible follow-up and would require coordinated changes to the Auth0 API permission, MCP protected-resource metadata and scope policy, and the ChatGPT/client grant.
