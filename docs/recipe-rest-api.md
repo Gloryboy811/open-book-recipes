@@ -125,4 +125,20 @@ A successful response contains the new recipe's `id`, `title`, `status`, public 
 
 ## Scope
 
-This initial API supports recipe creation only. Updating recipes, uploading media, and MCP transport are deliberately separate follow-up work. An MCP server should call this API rather than writing WordPress posts or metadata directly.
+The API supports recipe creation and authenticated recipe reads. Updating recipes and uploading media are not exposed. An MCP server should call this API rather than writing WordPress posts or metadata directly.
+
+
+## Reading recipes
+
+The authenticated read endpoints are:
+
+- `GET /wp-json/open-book-recipes/v1/recipes`: paginated recipe summaries.
+- `GET /wp-json/open-book-recipes/v1/recipes/<id>`: full recipe data, including metadata-backed ingredients, steps, times, details, nutrition and taxonomy term IDs.
+
+Both endpoints require WordPress authentication. Published recipes can be read by authenticated users. Draft and pending recipes are included only when the authenticated user has `edit_post` permission for each recipe. The list endpoint filters inaccessible non-published posts before calculating totals and pages.
+
+List query parameters are optional: `search` (title only), `ingredient`, `mealtime` (term ID or slug), `cuisine` (term ID or slug), `status` (`publish`, `draft`, `pending`, or `any`; defaults to `publish`), `per_page` (1–100; defaults to 20), and `page` (defaults to 1). The response contains `recipes`, `total`, `pages`, `page`, and `per_page`. List entries intentionally omit full ingredients and steps.
+
+The single-recipe response includes the post fields `id`, `title`, `status`, `link`, `content`, `excerpt`, `featured_media`, and `gallery_ids`, plus a `recipe` object containing `components`, `steps`, `notes`, `times`, `details`, `nutrition_titles`, `nutrition_amounts`, and `taxonomies`. Stored time values are returned using the existing `prepHrs`, `prepMins`, `cookHrs`, `cookMins`, `totalHrs`, and `totalMins` keys.
+
+Unknown IDs and IDs belonging to another post type return 404. A caller without permission to read a non-published recipe receives 403; the endpoint does not return its content.

@@ -1,6 +1,6 @@
 <?php
 /**
- * Authenticated REST API for creating Open Book Recipes.
+ * Authenticated REST API for creating and reading Open Book Recipes.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -34,6 +34,220 @@ class RecipeBook_REST_Controller {
                     'enum'    => array( 'draft', 'pending', 'publish' ),
                 ),
                 'recipe' => array( 'required' => true, 'type' => 'object' ),
+            ),
+        ) );
+
+        register_rest_route( self::NAMESPACE, '/recipes', array(
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => array( __CLASS__, 'list_recipes' ),
+            'permission_callback' => array( __CLASS__, 'can_read_recipes' ),
+            'args'                => array(
+                'search' => array( 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+                'ingredient' => array( 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+                'mealtime' => array( 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+                'cuisine' => array( 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+                'status' => array( 'type' => 'string', 'default' => 'publish', 'enum' => array( 'publish', 'draft', 'pending', 'any' ) ),
+                'per_page' => array( 'type' => 'integer', 'default' => 20, 'minimum' => 1, 'maximum' => 100 ),
+                'page' => array( 'type' => 'integer', 'default' => 1, 'minimum' => 1 ),
+            ),
+        ) );
+
+        register_rest_route( self::NAMESPACE, '/recipes/(?P<id>\\d+)', array(
+            'methods'             => WP_REST_Server::READABLE,
+            'callback'            => array( __CLASS__, 'get_recipe' ),
+            'permission_callback' => array( __CLASS__, 'can_read_recipe' ),
+            'args'                => array(
+                'id' => array( 'required' => true, 'type' => 'integer', 'minimum' => 1, 'sanitize_callback' => 'absint' ),
+            ),
+        ) );
+    }
+
+    /** Require an authenticated WordPress user for recipe reads. */
+    public static function can_read_recipes() {
+        if ( ! is_user_logged_in() ) {
+            return new WP_Error( 'recipebook_rest_unauthorized', __( 'Authentication is required.', 'recipebook' ), array( 'status' => 401 ) );
+        }
+        return true;
+    }
+
+    /** Published recipes are readable; non-public recipes require edit permission. */
+    public static function can_read_recipe( $request ) {
+        $auth = self::can_read_recipes();
+        if ( is_wp_error( $auth ) ) {
+            return $auth;
+        }
+
+        $post_id = absint( $request['id'] );
+        $post = get_post( $post_id );
+        if ( ! $post || 'recipes' !== $post->post_type ) {
+            return new WP_Error( 'recipebook_rest_recipe_not_found', __( 'Recipe not found.', 'recipebook' ), array( 'status' => 404 ) );
+        }
+        if ( 'publish' === $post->post_status ) {
+            return true;
+        }
+        if ( current_user_can( 'edit_post', $post_id ) ) {
+            return true;
+        }
+        return new WP_Error( 'recipebook_rest_recipe_forbidden', __( 'You are not allowed to read this recipe.', 'recipebook' ), array( 'status' => 403 ) );
+    }
+
+    /** Return a paginated, permission-filtered recipe summary list. */
+    public static function list_recipes( WP_REST_Request $request ) {
+        $status = $request->get_param( 'status' ) ? sanitize_key( $request->get_param( 'status' ) ) : 'publish';
+        $per_page = min( 100, max( 1, absint( $request->get_param( 'per_page' ) ) ?: 20 ) );
+        $page = max( 1, absint( $request->get_param( 'page' ) ) ?: 1 );
+        $can_edit_recipes = current_user_can( get_post_type_object( 'recipes' )->cap->edit_posts );
+
+        if ( 'publish' === $status ) {
+            $post_status = array( 'publish' );
+        } elseif ( ! $can_edit_recipes ) {
+            $post_status = array( 'publish' );
+            if ( 'draft' === $status || 'pending' === $status ) {
+                $post_status = array();
+            }
+        } elseif ( 'any' === $status ) {
+            $post_status = array( 'publish', 'draft', 'pending' );
+        } else {
+            $post_status = array( $status );
+        }
+
+        if ( empty( $post_status ) ) {
+            return rest_ensure_response( array( 'recipes' => array(), 'total' => 0, 'pages' => 0, 'page' => $page, 'per_page' => $per_page ) );
+        }
+
+        $args = array(
+            'post_type'      => 'recipes',
+            'post_status'    => $post_status,
+            'posts_per_page' => -1,
+            'orderby'        => 'date',
+            'order'          => 'DESC',
+            'no_found_rows'  => true,
+        );
+
+        $search = $request->get_param( 'search' );
+        if ( is_string( $search ) && '' !== trim( $search ) ) {
+            $args['s'] = sanitize_text_field( $search );
+            $args['search_columns'] = array( 'post_title' );
+        }
+
+        $ingredient = $request->get_param( 'ingredient' );
+        if ( is_string( $ingredient ) && '' !== trim( $ingredient ) ) {
+            $args['meta_query'] = array( array(
+                'key'     => '_rb_recipe_components',
+                'value'   => '%' . $GLOBALS['wpdb']->esc_like( sanitize_text_field( $ingredient ) ) . '%',
+                'compare' => 'LIKE',
+            ) );
+        }
+
+        $tax_query = array();
+        foreach ( array( 'mealtime', 'cuisine' ) as $taxonomy ) {
+            $term_value = $request->get_param( $taxonomy );
+            if ( null === $term_value || '' === $term_value ) {
+                continue;
+            }
+            $term = is_numeric( $term_value )
+                ? get_term( absint( $term_value ), $taxonomy )
+                : get_term_by( 'slug', sanitize_title( $term_value ), $taxonomy );
+            if ( ! $term || is_wp_error( $term ) ) {
+                return new WP_Error( 'recipebook_rest_unknown_term', sprintf( __( 'Unknown %s term.', 'recipebook' ), $taxonomy ), array( 'status' => 400 ) );
+            }
+            $tax_query[] = array(
+                'taxonomy' => $taxonomy,
+                'field'    => 'term_id',
+                'terms'    => absint( $term->term_id ),
+            );
+        }
+        if ( $tax_query ) {
+            $tax_query['relation'] = 'AND';
+            $args['tax_query'] = $tax_query;
+        }
+
+        $query = new WP_Query( $args );
+        $visible_posts = array();
+        foreach ( $query->posts as $post ) {
+            if ( 'publish' !== $post->post_status && ! current_user_can( 'edit_post', $post->ID ) ) {
+                continue;
+            }
+            $visible_posts[] = $post;
+        }
+
+        $total = count( $visible_posts );
+        $pages = (int) ceil( $total / $per_page );
+        $page_posts = array_slice( $visible_posts, ( $page - 1 ) * $per_page, $per_page );
+        $recipes = array();
+        foreach ( $page_posts as $post ) {
+            $recipes[] = array(
+                'id'             => absint( $post->ID ),
+                'title'          => get_the_title( $post ),
+                'status'         => $post->post_status,
+                'link'           => get_permalink( $post ),
+                'excerpt'        => get_the_excerpt( $post ),
+                'featured_media' => absint( get_post_thumbnail_id( $post->ID ) ),
+            );
+        }
+
+        return rest_ensure_response( array(
+            'recipes'  => $recipes,
+            'total'    => $total,
+            'pages'    => $pages,
+            'page'     => $page,
+            'per_page' => $per_page,
+        ) );
+    }
+
+    /** Return complete recipe content only after the permission callback succeeds. */
+    public static function get_recipe( WP_REST_Request $request ) {
+        $post_id = absint( $request['id'] );
+        $post = get_post( $post_id );
+        if ( ! $post || 'recipes' !== $post->post_type ) {
+            return new WP_Error( 'recipebook_rest_recipe_not_found', __( 'Recipe not found.', 'recipebook' ), array( 'status' => 404 ) );
+        }
+
+        $components = array();
+        foreach ( (array) get_post_meta( $post_id, '_rb_recipe_components', false ) as $component_json ) {
+            $component = is_string( $component_json ) ? json_decode( $component_json, true ) : null;
+            if ( is_array( $component ) ) {
+                $components[] = array(
+                    'title' => isset( $component['title'] ) ? (string) $component['title'] : '',
+                    'ingredients' => isset( $component['ingredients'] ) && is_array( $component['ingredients'] ) ? $component['ingredients'] : array(),
+                );
+            }
+        }
+
+        $times = json_decode( (string) get_post_meta( $post_id, '_rb_recipe_times', true ), true );
+        $details = json_decode( (string) get_post_meta( $post_id, '_rb_recipe_details', true ), true );
+        $gallery_ids = array_filter( array_map( 'absint', (array) get_post_meta( $post_id, 'gallery_images', true ) ), function ( $id ) {
+            return $id && 'attachment' === get_post_type( $id ) && wp_attachment_is_image( $id );
+        } );
+        $featured_media = absint( get_post_thumbnail_id( $post_id ) );
+        if ( $featured_media && ( 'attachment' !== get_post_type( $featured_media ) || ! wp_attachment_is_image( $featured_media ) ) ) {
+            $featured_media = 0;
+        }
+
+        $taxonomies = array();
+        foreach ( array( 'mealtime', 'cuisine' ) as $taxonomy ) {
+            $term_ids = wp_get_object_terms( $post_id, $taxonomy, array( 'fields' => 'ids' ) );
+            $taxonomies[ $taxonomy ] = is_wp_error( $term_ids ) ? array() : array_map( 'absint', $term_ids );
+        }
+
+        return rest_ensure_response( array(
+            'id'             => absint( $post_id ),
+            'title'          => get_the_title( $post_id ),
+            'status'         => $post->post_status,
+            'link'           => get_permalink( $post_id ),
+            'content'        => $post->post_content,
+            'excerpt'        => $post->post_excerpt,
+            'featured_media' => $featured_media,
+            'gallery_ids'    => array_values( $gallery_ids ),
+            'recipe'         => array(
+                'components'        => $components,
+                'steps'             => array_values( (array) get_post_meta( $post_id, '_rb_recipe_steps', false ) ),
+                'notes'             => (string) get_post_meta( $post_id, '_rb_recipe_notes', true ),
+                'times'             => is_array( $times ) ? $times : array( 'prepHrs' => '', 'prepMins' => '', 'cookHrs' => '', 'cookMins' => '', 'totalHrs' => '', 'totalMins' => '' ),
+                'details'           => is_array( $details ) ? $details : array( 'cals' => '', 'serves' => '', 'url' => '', 'difficulty' => '' ),
+                'nutrition_titles'  => array_values( (array) get_post_meta( $post_id, '_rb_nut_titles', true ) ),
+                'nutrition_amounts' => array_values( (array) get_post_meta( $post_id, '_rb_nut_amounts', true ) ),
+                'taxonomies'        => $taxonomies,
             ),
         ) );
     }
