@@ -1,6 +1,6 @@
 # Recipe REST API
 
-Open Book Recipes exposes an authenticated endpoint for creating recipes through the same persistence service used by the WordPress admin editor.
+Open Book Recipes exposes authenticated endpoints for creating, reading and updating recipes through the same persistence service used by the WordPress admin editor.
 
 ## Endpoint
 
@@ -91,7 +91,11 @@ Send JSON with the following shape:
 | `recipe.gallery_ids` | integer array | Existing image attachment IDs. |
 | `recipe.taxonomies` | object | Optional `mealtime` and `cuisine` arrays. Values may be existing term IDs or slugs. |
 
-The recipe metadata fields are optional; omitted collections are stored as empty collections for a newly created recipe. Taxonomy values must refer to existing terms. The API does not create terms implicitly. Referenced media must be image attachments the authenticated user is allowed to edit/use.
+`recipe.components` and `recipe.steps` are **required** and must be non-empty: every component needs at least one ingredient, every ingredient needs a `title`, and every step must be a non-empty string. Incomplete recipes are rejected with a `400` message naming the offending field, rather than being stored with blank ingredients or steps. `content` is only a short introduction — ingredients belong in `recipe.components` and method instructions in `recipe.steps`.
+
+Unknown fields (top-level, in `recipe`, or nested in components/ingredients/times/details/taxonomies) are also rejected with the allowed keys listed, so a wrong key can never silently store a blank value. A few common aliases are normalised instead of rejected: ingredient `name`/`quantity`/`unit`/`note` → `title`/`amount`/`denom`/`extra`, times `prep`/`cook`/`total` → `prepMins`/`cookMins`/`totalMins`, and details `servings`/`calories` → `serves`/`cals`.
+
+The remaining recipe metadata fields are optional. Taxonomy values must refer to existing terms. The API does not create terms implicitly. Referenced media must be image attachments the authenticated user is allowed to edit/use.
 
 The endpoint writes the plugin's existing metadata schema via `RecipeBook_Recipe_Service`; it does not simulate admin form submissions or create a parallel storage format.
 
@@ -121,11 +125,11 @@ Clients may send an `Idempotency-Key` header (up to 200 characters). A repeat re
 - `401 Unauthorized`: no authenticated WordPress user.
 - `403 Forbidden`: user lacks recipe creation, publish, taxonomy assignment, or media permissions.
 
-A successful response contains the new recipe's `id`, `title`, `status`, public `link`, `featured_media` ID, and `gallery_ids`.
+A successful response contains the full stored recipe: `id`, `title`, `status`, public `link`, `content`, `excerpt`, `featured_media` ID, `gallery_ids`, and a `recipe` object with components, steps, notes, times, details, nutrition and taxonomies — the same shape as the single-recipe read below, so callers can verify every field landed in the right place.
 
 ## Scope
 
-The API supports recipe creation and authenticated recipe reads. Updating recipes and uploading media are not exposed. An MCP server should call this API rather than writing WordPress posts or metadata directly.
+The API supports recipe creation, authenticated recipe reads and partial recipe updates (below). Image uploads are exposed through the media endpoint below. An MCP server should call this API rather than writing WordPress posts or metadata directly.
 
 
 ## Reading recipes
@@ -142,3 +146,19 @@ List query parameters are optional: `search` (title only), `ingredient`, `mealti
 The single-recipe response includes the post fields `id`, `title`, `status`, `link`, `content`, `excerpt`, `featured_media`, and `gallery_ids`, plus a `recipe` object containing `components`, `steps`, `notes`, `times`, `details`, `nutrition_titles`, `nutrition_amounts`, and `taxonomies`. Stored time values are returned using the existing `prepHrs`, `prepMins`, `cookHrs`, `cookMins`, `totalHrs`, and `totalMins` keys.
 
 Unknown IDs and IDs belonging to another post type return 404. A caller without permission to read a non-published recipe receives 403; the endpoint does not return its content.
+
+## Updating a recipe
+
+`PUT /wp-json/open-book-recipes/v1/recipes/<id>` (PATCH also works) partially updates a recipe. The authenticated user must be able to edit that specific recipe; publishing additionally requires the publish capability.
+
+Send any subset of `title`, `content`, `excerpt`, `status` and `recipe`. Omitted fields keep their current values. Inside `recipe`, supplied `components`/`steps` replace the existing ones completely and must pass the same validation as creation; `times` and `details` are merged with the stored values, so a single field such as `details.serves` can be repaired on its own. `featured_media: 0` removes the featured image and `gallery_ids: []` clears the gallery.
+
+This is the supported way to repair a recipe that was created with missing ingredients, steps, times or details, instead of creating a duplicate. A successful update returns the full stored recipe, in the same shape as the single-recipe read.
+
+## Uploading an image
+
+`POST /wp-json/open-book-recipes/v1/media` uploads an image to the media library. The authenticated user needs the `upload_files` capability.
+
+Send JSON with `filename` and `data_base64` (required; a `data:` URI prefix is accepted), plus optional `alt_text`, `title` and `caption`. Only JPEG, PNG, WebP and GIF images up to 10 MB decoded are accepted. The detected mime type must match the filename extension; non-images, mismatched extensions and oversize payloads are rejected with a `400` message explaining what to fix. Crop or resize photos to a web-sized image (around 1600px on the long edge) before uploading.
+
+A successful upload returns `201` with the attachment `id`, `url`, `alt_text`, `mime_type`, `width`, `height` and `filename`. Pass the returned `id` as `recipe.featured_media` (or in `recipe.gallery_ids`) when creating a recipe, or in an update to attach the image to an existing recipe.
