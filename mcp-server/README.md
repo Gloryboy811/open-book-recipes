@@ -93,18 +93,46 @@ https://support.cloud86.io/hc/en-us/articles/360007075697-Plesk-Changing-PHP-ver
 
 ## Available tools
 
+All tools require the `recipes:create` OAuth scope. Tool parameters are structured with a full nested JSON Schema, so MCP clients (ChatGPT included) see exactly where ingredients, steps, times and details belong. Payloads are validated before anything is written: incomplete recipes are rejected with an actionable error instead of being stored with blank fields.
+
 ### create_recipe
 
-Creates a recipe through POST `/wp-json/open-book-recipes/v1/recipes`.
+Creates a recipe through POST `/wp-json/open-book-recipes/v1/recipes` and returns the full stored recipe for verification.
 
 Arguments:
 - title (string, required)
-- recipe_json (string, required): JSON object matching the recipe field.
+- components (array, required): ingredient groups, each `{title, ingredients: [{title, amount, denom, extra}]}`. Every component needs at least one ingredient and every ingredient needs a title.
+- steps (array of strings, required): method instructions, one step per string.
 - status (string, optional): draft by default; may be pending or publish if the WordPress user has the required capability.
-- content (string, optional): WordPress post content/introduction.
-- excerpt (string, optional): archive excerpt.
+- content (string, optional): short introduction only. Ingredients and method must go in components/steps, never in content.
+- excerpt, notes (strings, optional)
+- times (object, optional): only `prepHrs`, `prepMins`, `cookHrs`, `cookMins`, `totalHrs`, `totalMins`.
+- details (object, optional): only `cals`, `serves` (not `servings`), `url`, `difficulty`.
+- taxonomies (object, optional): existing `mealtime`/`cuisine` term IDs or slugs.
+- nutrition_titles / nutrition_amounts (string arrays, optional): send together, same length.
+- featured_media (integer, optional), gallery_ids (integer array, optional): existing image attachment IDs.
+- idempotency_key (string, optional): reuse the same key when retrying a create after a timeout to avoid duplicates.
+- recipe_json (string, deprecated): legacy whole-recipe JSON string, kept for older clients. New calls should use the structured parameters; sending both is rejected.
 
-The full recipe schema, including components, ingredients, steps, times, details, nutrition, media and taxonomies, is documented in ../docs/recipe-rest-api.md.
+Common aliases (`servings`, `prep`, ingredient `name`/`quantity`/`unit`) are normalised; unknown keys are rejected with the allowed keys listed, so nothing is silently stored blank.
+
+### update_recipe
+
+Partially updates a recipe by ID through PUT `/wp-json/open-book-recipes/v1/recipes/<id>` and returns the full stored recipe. Only supplied fields change. Use it to repair a recipe whose ingredients, steps, times or details landed in the wrong place or were left blank, instead of creating a duplicate. The WordPress user must be able to edit that recipe.
+
+### upload_image
+
+Uploads an image to the WordPress media library through POST `/wp-json/open-book-recipes/v1/media` and returns the attachment ID and URL. Workflow: upload first, then pass the returned ID as `featured_media`/`gallery_ids` to create_recipe, or use update_recipe to attach it to an existing recipe. Arguments: `data_base64` (required, data: URI accepted), `filename` (required, extension must match the image), `alt_text`, `title`, `caption` (optional). JPEG/PNG/WebP/GIF only, max 10 MB decoded — crop/resize to a web-sized image first rather than sending a full camera original.
+
+### get_recipe
+
+Reads a complete recipe by ID through the authenticated WordPress REST API. Drafts are returned only when the connected WordPress user can edit that recipe.
+
+### list_recipes
+
+Returns paginated recipe summaries. Optional filters include title search, ingredient, mealtime, cuisine, and status (`publish`, `draft`, `pending`, or `any`). Defaults to published recipes, 20 per page, page 1. Full ingredients and steps are not included in list results.
+
+Read/update tools currently reuse the `recipes:create` OAuth scope. A dedicated `recipes:read` scope is a possible follow-up and would require coordinated changes to the Auth0 API permission, MCP protected-resource metadata and scope policy, and the ChatGPT/client grant.
 
 The MCP adapter does not write WordPress posts or metadata directly. WordPress remains responsible for authorization, validation and persistence.
 
@@ -121,18 +149,20 @@ The MCP adapter does not write WordPress posts or metadata directly. WordPress r
 
 ## Current scope and limitations
 
-- Recipe creation and authenticated recipe reads. Updating/deleting recipes and uploading new media are not exposed.
+- Recipe creation, authenticated recipe reads and partial updates. Deleting recipes is not exposed; image uploads are supported through upload_image.
 - Media references must already exist as WordPress image attachment IDs.
 - The server uses file-backed MCP sessions, so the session directory must be writable.
 - OAuth authorization is delegated to Auth0; this MCP server does not host its own login or token endpoints.
 
 
-### get_recipe
 
-Reads a complete recipe by ID through the authenticated WordPress REST API. Drafts are returned only when the connected WordPress user can edit that recipe.
+## Tests
 
-### list_recipes
+Payload validation has a standalone test script (no framework needed):
 
-Returns paginated recipe summaries. Optional filters include title search, ingredient, mealtime, cuisine, and status (`publish`, `draft`, `pending`, or `any`). Defaults to published recipes, 20 per page, page 1. Full ingredients and steps are not included in list results.
+    php tests/RecipePayloadTest.php
 
-Read tools currently reuse the `recipes:create` OAuth scope. A dedicated `recipes:read` scope is a possible follow-up and would require coordinated changes to the Auth0 API permission, MCP protected-resource metadata and scope policy, and the ChatGPT/client grant.
+To inspect the exact inputSchema advertised in tools/list:
+
+    composer install
+    php tests/print-tool-schemas.php
